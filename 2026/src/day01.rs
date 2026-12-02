@@ -11,24 +11,27 @@ pub fn part2() -> u32 {
 }
 
 fn solve_part1(input: &str) -> u32 {
-    parse(input)
-        .sorted()
-        .dedup_with_count()
-        .sorted_by_key(|(count, _)| *count)
+    distinct_ids_ascending_by_count(input)
+        .iter()
         .rev()
         .take(3)
-        .map(|(_, id)| id)
         .product()
 }
 
 fn solve_part2(input: &str) -> u32 {
+    distinct_ids_ascending_by_count(input)
+        .iter()
+        .take(3)
+        .product()
+}
+
+fn distinct_ids_ascending_by_count(input: &str) -> Vec<u32> {
     parse(input)
         .sorted()
         .dedup_with_count()
-        .sorted_by_key(|(count, _)| *count)
-        .take(3)
+        .sorted_by_key(|&(count, _)| count)
         .map(|(_, id)| id)
-        .product()
+        .collect()
 }
 
 fn parse(input: &str) -> impl Iterator<Item = u32> {
