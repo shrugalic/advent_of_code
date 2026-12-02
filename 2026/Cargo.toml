@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [dev-dependencies]
-rstest = "0.26.1"
 
 [profile.test]
 # The default optimization level is 3 for release mode builds.

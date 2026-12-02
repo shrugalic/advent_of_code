@@ -1,6 +1,6 @@
 use itertools::Itertools;
 
-const INPUT: &str = include_str!("../../2026/input/day01.txt");
+const INPUT: &str = include_str!("../input/day01.txt");
 
 pub fn part1() -> u32 {
     solve_part1(INPUT)
@@ -14,10 +14,10 @@ fn solve_part1(input: &str) -> u32 {
     parse(input)
         .sorted()
         .dedup_with_count()
-        .sorted_by_key(|(count, _)|*count)
+        .sorted_by_key(|(count, _)| *count)
         .rev()
         .take(3)
-        .map(|(_,id)|id)
+        .map(|(_, id)| id)
         .product()
 }
 
@@ -25,10 +25,11 @@ fn solve_part2(input: &str) -> u32 {
     parse(input)
         .sorted()
         .dedup_with_count()
-        .sorted_by_key(|(count, _)|*count)
+        .sorted_by_key(|(count, _)| *count)
         .take(3)
-        .map(|(_,id)|id)
-        .product()}
+        .map(|(_, id)| id)
+        .product()
+}
 
 fn parse(input: &str) -> impl Iterator<Item = u32> {
     input.trim().lines().map(|s| s.parse::<u32>().unwrap())
