@@ -1,6 +1,7 @@
 use crate::tile_grid::TileGrid;
 use crate::vec_2d::Vec2D;
 use crate::vec_tile_grid::VecTileGrid;
+use itertools::Itertools;
 
 const INPUT: &str = include_str!("../input/day03.txt");
 
@@ -13,57 +14,32 @@ pub fn part2() -> usize {
 }
 
 fn solve_part1(input: &str) -> usize {
-    let grid = VecTileGrid::from(input);
-    let tree_positions = grid.positions(|&t| t == '#');
-    let mut count = 0;
-
-    for top_left in &tree_positions {
-        for top_right in tree_positions
-            .iter()
-            .filter(|top_right| top_right.y == top_left.y && top_right.x > top_left.x)
-        {
-            let side_len = top_right.x - top_left.x;
-            let bottom_left = Vec2D {
-                x: top_left.x,
-                y: top_right.y + side_len,
-            };
-            if let Some('#') = grid.tile_at(&bottom_left) {
-                let bottom_right = Vec2D {
-                    x: top_right.x,
-                    y: bottom_left.y,
-                };
-                if let Some('#') = grid.tile_at(&bottom_right) {
-                    count += 1;
-                }
-            }
-        }
-    }
-    count
+    count_squares(input, |top_edge| top_edge.y == 0) // only axis-aligned
 }
 
 fn solve_part2(input: &str) -> usize {
+    count_squares(input, |top_edge| top_edge.y >= 0) // any orientation
+}
+
+fn count_squares(input: &str, is_allowed: fn(&Vec2D) -> bool) -> usize {
     let grid = VecTileGrid::from(input);
-    let mut count = 0;
-    let tree_positions = grid.positions(|&t| t == '#');
-    for top_left in &tree_positions {
-        for top_right in tree_positions
-            .iter()
-            // note the > for x, otherwise a square could be counted twice, where the supposed
-            // top-left and top-right would actually be top-right and bottom-right
-            .filter(|top_right| top_right.y >= top_left.y && top_right.x > top_left.x)
-        {
-            let top_left_to_top_right = *top_right - *top_left;
-            let top_left_to_bottom_left = top_left_to_top_right.turned_left();
-            let bottom_left = *top_left + top_left_to_bottom_left;
-            if let Some('#') = grid.tile_at(&bottom_left) {
-                let bottom_right = *top_right + top_left_to_bottom_left;
-                if let Some('#') = grid.tile_at(&bottom_right) {
-                    count += 1;
-                }
-            }
-        }
-    }
-    count
+    let is_tree = |pos: Vec2D| grid.tile_at(&pos) == Some(&'#');
+    let trees = grid.positions(|&t| t == '#');
+    trees
+        .iter()
+        .cartesian_product(&trees)
+        .map(|(&top_left, &top_right)| (top_left, top_right - top_left))
+        // Of a square's four edges, exactly one points right and not up,
+        // so requiring this counts each square once
+        .filter(|(_, top_edge)| top_edge.x > 0 && is_allowed(top_edge))
+        .filter(|&(top_left, top_edge)| {
+            let left_edge = Vec2D {
+                x: -top_edge.y,
+                y: top_edge.x,
+            };
+            is_tree(top_left + left_edge) && is_tree(top_left + top_edge + left_edge)
+        })
+        .count()
 }
 
 #[cfg(test)]
