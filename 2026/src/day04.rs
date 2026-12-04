@@ -11,48 +11,41 @@ pub fn part2() -> usize {
 }
 
 fn solve_part1(input: &str) -> usize {
-    let barcodes = parse(input);
-    barcodes.map(minimum_instruction_length).sum()
+    parse(input)
+        .map(|barcode| minimum_instruction_length(&barcode))
+        .sum()
 }
 
 fn solve_part2(input: &str) -> usize {
-    let barcode = parse(input).flatten().collect();
-    minimum_instruction_length(barcode)
+    let barcode: Vec<_> = parse(input).flatten().collect();
+    minimum_instruction_length(&barcode)
 }
 
-fn minimum_instruction_length(barcode: Vec<char>) -> usize {
-    let mut pattern_length = 1;
-    while pattern_length <= barcode.len() {
-        if barcode.is_printable(pattern_length) {
-            return pattern_length;
-        }
-        pattern_length += 1;
-    }
-    unreachable!()
+fn minimum_instruction_length(barcode: &[char]) -> usize {
+    (1..=barcode.len())
+        .find(|&pattern_length| barcode.is_printable(pattern_length))
+        .unwrap_or(barcode.len())
+}
+
+fn parse(input: &str) -> impl Iterator<Item = Vec<char>> {
+    input.trim().lines().map(|line| line.chars().collect())
 }
 
 trait IsPrintable {
     fn is_printable(&self, pattern_length: usize) -> bool;
 }
 
-impl IsPrintable for Vec<char> {
+impl IsPrintable for &[char] {
     fn is_printable(&self, pattern_length: usize) -> bool {
-        let chunks: Vec<_> = self.chunks(pattern_length).collect();
-        // Every position of every chunk must have at most one non-? character
-        (0..pattern_length).all(|i| {
-            chunks
-                .iter()
-                .filter_map(|chunk| chunk.get(i))
+        // Every position within the pattern must have at most one non-? character
+        (0..pattern_length).all(|offset| {
+            self.iter()
+                .skip(offset)
+                .step_by(pattern_length)
                 .filter(|&&c| c != '?')
-                .unique()
-                .count()
-                <= 1
+                .all_equal()
         })
     }
-}
-
-fn parse(input: &str) -> impl Iterator<Item = Vec<char>> {
-    input.trim().lines().map(|line| line.chars().collect())
 }
 
 #[cfg(test)]
