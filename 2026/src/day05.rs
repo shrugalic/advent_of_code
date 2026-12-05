@@ -1,4 +1,4 @@
-use itertools::Itertools;
+use itertools::{Itertools, iproduct};
 use std::collections::HashSet;
 
 const INPUT: &str = include_str!("../input/day05.txt");
@@ -13,39 +13,32 @@ pub fn part2() -> usize {
 
 fn solve_part1(input: &str) -> usize {
     let buttons = parse(input);
-    buttons
-        .iter()
-        .cartesian_product(buttons.iter())
-        .cartesian_product(buttons.iter())
-        .map(|((a, b), c)| a.apply(b.apply(c.apply(0))))
+    iproduct!(&buttons, &buttons, &buttons)
+        .map(|(a, b, c)| a.apply(b.apply(c.apply(0))))
         .unique()
         .sum()
 }
-
 fn solve_part2(input: &str) -> usize {
     let buttons = parse(input);
-    let mut unique_results: HashSet<usize> = HashSet::new();
-    let mut inputs: HashSet<usize> = [0].into_iter().collect();
+    let mut unique_results = HashSet::new();
+    let mut inputs = vec![0];
     while !inputs.is_empty() {
-        let results: HashSet<usize> = buttons
-            .iter()
-            .cartesian_product(inputs.iter())
-            .map(|(button, value)| button.apply(*value))
-            .filter(|value| *value < 10_000)
+        inputs = iproduct!(&buttons, inputs)
+            .map(|(button, value)| button.apply(value))
+            .filter(|&value| value < 10_000)
+            // Only new values (that were never seen before) become inputs for the next round
+            .filter(|&value| unique_results.insert(value))
             .collect();
-        // Only new values (that were never seen before) become inputs for the next round
-        inputs = results.difference(&unique_results).copied().collect();
-        unique_results.extend(&results);
     }
     unique_results.iter().sum()
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 enum Button {
-    Append(u8),
-    Multiply(u8),
-    Divide(u8),
-    Replace(u8, u8),
+    Append(usize),
+    Multiply(usize),
+    Divide(usize),
+    Replace(usize, usize),
     Octal,
     Backspace,
 }
@@ -53,12 +46,12 @@ enum Button {
 impl Button {
     fn apply(&self, value: usize) -> usize {
         match self {
-            Button::Append(a) => value * 10 + *a as usize,
-            Button::Multiply(a) => value * *a as usize,
-            Button::Divide(a) => value / *a as usize,
-            Button::Replace(a, b) => value
+            Button::Append(digit) => value * 10 + digit,
+            Button::Multiply(factor) => value * factor,
+            Button::Divide(divisor) => value / divisor,
+            Button::Replace(from, to) => value
                 .to_string()
-                .replace(&a.to_string(), &b.to_string())
+                .replace(&from.to_string(), &to.to_string())
                 .parse()
                 .unwrap(),
             Button::Octal => to_octal(value),
@@ -73,6 +66,7 @@ fn to_octal(value: usize) -> usize {
 
 impl From<&str> for Button {
     fn from(value: &str) -> Self {
+        let to_digit = |c: &char| c.to_digit(10).unwrap() as usize;
         match value
             .trim_matches(['[', ']'])
             .chars()
@@ -81,12 +75,10 @@ impl From<&str> for Button {
         {
             ['o', 'c', 't'] => Button::Octal,
             ['b', 'k', 's', 'p'] => Button::Backspace,
-            [a] => Button::Append(a.to_digit(10).unwrap() as u8),
-            ['*', a] => Button::Multiply(a.to_digit(10).unwrap() as u8),
-            ['/', a] => Button::Divide(a.to_digit(10).unwrap() as u8),
-            [a, '-', '>', b] => {
-                Button::Replace(a.to_digit(10).unwrap() as u8, b.to_digit(10).unwrap() as u8)
-            }
+            [a] => Button::Append(to_digit(a)),
+            ['*', a] => Button::Multiply(to_digit(a)),
+            ['/', a] => Button::Divide(to_digit(a)),
+            [a, '-', '>', b] => Button::Replace(to_digit(a), to_digit(b)),
             _ => panic!("Invalid button: '{}'", value),
         }
     }
