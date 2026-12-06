@@ -111,6 +111,16 @@ impl Vec2D {
             y: self.x,
         }
     }
+    /// switch x and y
+    pub fn switch(&mut self) {
+        (self.x, self.y) = (self.y, self.x);
+    }
+    pub fn switched(&self) -> Vec2D {
+        Vec2D {
+            x: self.y,
+            y: self.x,
+        }
+    }
     pub fn x_and_y_increments(&self) -> (Vec<Vec2D>, Vec<Vec2D>) {
         let x_parts = match self.x.cmp(&0) {
             Ordering::Greater => vec![Vec2D::EAST; self.x.unsigned_abs()],
