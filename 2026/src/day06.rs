@@ -1,6 +1,7 @@
 use crate::vec_2d::Vec2D;
-use itertools::Itertools;
+use itertools::{Itertools, iproduct};
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
 const INPUT: &str = include_str!("../input/day06.txt");
 
@@ -24,194 +25,105 @@ pub fn part2() -> Vec2D {
 
 fn solve_part1(input: &str) -> NodeId {
     let neighbors_by_node = parse(input);
-    let nodes: HashSet<_> = neighbors_by_node.keys().collect();
-    let corners: Vec<_> = nodes
-        .iter()
-        .filter(|&&node| neighbors_by_node[node].len() == 2)
-        .cloned()
-        .collect();
-    let mut visited = HashSet::new();
-    let mut frontier: HashSet<_> = HashSet::from_iter(corners);
-
-    while nodes.difference(&visited).count() > 1 {
-        frontier.iter().for_each(|node| {
-            visited.insert(*node);
-        });
-        frontier = frontier
-            .iter()
-            .flat_map(|&current| {
-                neighbors_by_node[current]
-                    .iter()
-                    .filter(|&node| !visited.contains(node))
-            })
-            .collect();
-    }
-
-    **frontier.iter().next().unwrap()
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Node {
-    id: NodeId,
-    pos: Vec2D,
-}
-
-impl Node {
-    fn new(id: NodeId, pos: Vec2D) -> Node {
-        Node { id: id, pos }
-    }
+    // Walking inwards from all corners at once, the center is the last node reached
+    let mut layers = layers_from(corners(&neighbors_by_node), &neighbors_by_node);
+    layers.pop().unwrap().into_iter().exactly_one().unwrap()
 }
 
 fn solve_part2(input: &str, target_anchors: [Vec2D; 3], wanted: NodeId) -> Vec2D {
     let neighbors_by_node = parse(input);
-    let corners: Vec<_> = neighbors_by_node
-        .iter()
-        .filter_map(|(id, neighbors)| (neighbors.len() == 2).then_some(id))
-        .collect();
-
-    let mut source_coords_by_id: HashMap<NodeId, Vec2D> = HashMap::new();
-
-    // Let the first corner be the top left at the origin (arbitrary choice)
-    let top_left = Node::new(*corners[0], Vec2D::new(0, 0));
-    source_coords_by_id.insert(top_left.id, top_left.pos);
-
-    // Let the first neighbor be in x-direction, the second one in y-direction (arbitrary choice)
-    let neighbors = neighbors_of(&top_left, &neighbors_by_node, &source_coords_by_id);
-    let mut iter = neighbors.into_iter();
-    let bottom_left = Node::new(iter.next().unwrap(), top_left.pos.below_neighbor());
-    let top_right = Node::new(iter.next().unwrap(), top_left.pos.right_neighbor());
-
-    // Visit the rest of the square in a frontier that moves from the top left to the bottom right,
-    // setting each node's position along the way
-    let mut frontier: Vec<Node> = vec![bottom_left, top_right];
-    frontier.iter().for_each(|node| {
-        source_coords_by_id.insert(node.id, node.pos);
-    });
-
-    while !frontier.is_empty() {
-        frontier = next_frontier(frontier, &neighbors_by_node, &source_coords_by_id);
-        frontier.iter().for_each(|node| {
-            source_coords_by_id.insert(node.id, node.pos);
-        });
-    }
-
-    wanted_target_coordinates(source_coords_by_id, target_anchors, wanted)
-}
-
-fn neighbors_of(
-    node: &Node,
-    neighbors_by_node: &HashMap<NodeId, Vec<NodeId>>,
-    visited: &HashMap<NodeId, Vec2D>,
-) -> HashSet<NodeId> {
-    neighbors_by_node[&node.id]
-        .iter()
-        .filter(|&id| !visited.contains_key(id))
-        .cloned()
-        .collect()
-}
-
-fn next_frontier(
-    frontier: Vec<Node>,
-    neighbors_by_node: &HashMap<NodeId, Vec<NodeId>>,
-    visited: &HashMap<NodeId, Vec2D>,
-) -> Vec<Node> {
-    let mut next_frontier = Vec::new();
-
-    for (bottom_left, top_right) in frontier.iter().tuple_windows() {
-        // Their common neighbor must be the bottom right
-        let bottom_left_neighbors = neighbors_of(bottom_left, neighbors_by_node, visited);
-        let top_right_neighbors = neighbors_of(top_right, neighbors_by_node, visited);
-        assert!(top_right_neighbors.len() <= 2 && bottom_left_neighbors.len() <= 2);
-
-        let bottom_right_id = common_neighbor_of(&top_right_neighbors, &bottom_left_neighbors);
-
-        let bottom_right = Node::new(bottom_right_id, bottom_left.pos.right_neighbor());
-        assert_eq!(bottom_right.pos, top_right.pos.below_neighbor());
-
-        if let Some(next_bottom_left_id) = other_of(&bottom_left_neighbors, &bottom_right) {
-            let next_bottom_left = Node::new(next_bottom_left_id, bottom_left.pos.below_neighbor());
-            if !next_frontier.contains(&next_bottom_left) {
-                next_frontier.push(next_bottom_left);
-            }
-        }
-
-        if !next_frontier.contains(&bottom_right) {
-            next_frontier.push(bottom_right.clone());
-        }
-
-        if let Some(next_top_right_id) = other_of(&top_right_neighbors, &bottom_right) {
-            let next_top_right = Node::new(next_top_right_id, top_right.pos.right_neighbor());
-            next_frontier.push(next_top_right);
-        }
-    }
-
-    next_frontier
-}
-
-fn other_of(set: &HashSet<NodeId>, excluded: &Node) -> Option<NodeId> {
-    set.iter().find(|&&id| id != excluded.id).cloned()
-}
-
-fn common_neighbor_of(top_rights: &HashSet<NodeId>, bottom_lefts: &HashSet<NodeId>) -> NodeId {
-    top_rights
-        .intersection(bottom_lefts)
-        .next()
-        .cloned()
+    let source_coords_by_id = grid_coordinates(&neighbors_by_node);
+    // Nodes 1, 2 and 3 sit at the anchors. Try all 4 rotations, mirrored or not,
+    // and take the one that maps every anchor node onto its target
+    iproduct!([false, true], 0..4)
+        .find_map(|(mirrored, turns)| {
+            let oriented = |id: NodeId| orient(source_coords_by_id[&id], mirrored, turns);
+            let offset = target_anchors[0] - oriented(1);
+            (1..=3)
+                .zip(target_anchors)
+                .all(|(id, target)| oriented(id) + offset == target)
+                .then(|| oriented(wanted) + offset)
+        })
         .unwrap()
 }
 
-fn wanted_target_coordinates(
-    mut source_coords_by_id: HashMap<NodeId, Vec2D>,
-    target_anchors: [Vec2D; 3],
-    wanted: NodeId,
-) -> Vec2D {
-    let target_1 = target_anchors[0];
-    let target_2 = target_anchors[1];
-    let target_1_to_2 = target_2 - target_1;
-
-    let mut source_1 = source_coords_by_id[&1];
-    let mut source_2 = source_coords_by_id[&2];
-    let mut source_1_to_2 = source_2 - source_1;
-
-    let mut turn_count = count_turns(source_1_to_2, target_1_to_2);
-
-    // Flip
-    if turn_count.is_none() {
-        // It went full circle without a match, so it needs to be flipped
-        source_coords_by_id.iter_mut().for_each(|(_, coord)| {
-            coord.switch();
-        });
-        source_1 = source_coords_by_id[&1];
-        source_2 = source_coords_by_id[&2];
-        source_1_to_2 = source_2 - source_1;
-        turn_count = count_turns(source_1_to_2, target_1_to_2);
-    }
-
-    // Rotate
-    let turn_count = turn_count.unwrap();
-    source_coords_by_id.iter_mut().for_each(|(_, coord)| {
-        (0..turn_count).for_each(|_| {
-            coord.turn_left();
-        });
-    });
-
-    source_1 = source_coords_by_id[&1];
-    let translate_by = target_1 - source_1;
-
-    let wanted_source_coord = source_coords_by_id[&wanted];
-
-    wanted_source_coord + translate_by
+/// Positions in an arbitrarily oriented grid, with one corner at the origin
+fn grid_coordinates(neighbors_by_node: &HashMap<NodeId, Vec<NodeId>>) -> HashMap<NodeId, Vec2D> {
+    let corners: Vec<_> = corners(neighbors_by_node).collect();
+    let distance_from_origin = distances_from(corners[0], neighbors_by_node);
+    // The closest other corner lies on the same side of the square, its distance is the side length
+    let side_len = corners[1..]
+        .iter()
+        .map(|corner| distance_from_origin[corner])
+        .min()
+        .unwrap();
+    // This returns one of the two closest corners arbitrarily. We declare it to be the x-axis
+    let end_of_x_axis = *corners
+        .iter()
+        .find(|&corner| distance_from_origin[corner] == side_len)
+        .unwrap();
+    let distance_from_end_of_x_axis = distances_from(end_of_x_axis, neighbors_by_node);
+    neighbors_by_node
+        .keys()
+        .map(|id| {
+            // A node at (x, y) is a = x + y steps from the origin (0, 0) and b = x + y - side_len steps from (side_len, 0).
+            let (a, b, side) = (
+                distance_from_origin[id] as isize,
+                distance_from_end_of_x_axis[id] as isize,
+                side_len as isize,
+            );
+            let pos = Vec2D {
+                x: (a - b + side) / 2,
+                y: (a + b - side) / 2,
+            };
+            (*id, pos)
+        })
+        .collect()
 }
 
-/// Returns the number of 90 degree turns needed to turn `source` into `target`, or `None` if it's not possible.
-fn count_turns(source: Vec2D, target: Vec2D) -> Option<usize> {
-    let mut turned = source;
-    let mut turns = 0;
-    while turned != target && turns < 4 {
-        turned = turned.turned_left();
-        turns += 1;
+fn corners(neighbors_by_node: &HashMap<NodeId, Vec<NodeId>>) -> impl Iterator<Item = NodeId> {
+    neighbors_by_node
+        .iter()
+        .filter(|(_, neighbors)| neighbors.len() == 2)
+        .map(|(&node, _)| node)
+}
+
+fn distances_from(
+    start: NodeId,
+    neighbors_by_node: &HashMap<NodeId, Vec<NodeId>>,
+) -> HashMap<NodeId, usize> {
+    layers_from([start], neighbors_by_node)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(distance, nodes_in_layer)| {
+            nodes_in_layer.into_iter().map(move |id| (id, distance))
+        })
+        .collect()
+}
+
+/// Breadth-first search: layer n holds the nodes n steps away from the nearest start
+fn layers_from(
+    starts: impl IntoIterator<Item = NodeId>,
+    neighbors_by_node: &HashMap<NodeId, Vec<NodeId>>,
+) -> Vec<Vec<NodeId>> {
+    let mut frontier: Vec<_> = starts.into_iter().collect();
+    let mut visited: HashSet<_> = frontier.iter().copied().collect();
+    let mut layers = Vec::new();
+    while !frontier.is_empty() {
+        let next_frontier = frontier
+            .iter()
+            .flat_map(|id| &neighbors_by_node[id])
+            .copied()
+            .filter(|&node| visited.insert(node))
+            .collect();
+        layers.push(mem::replace(&mut frontier, next_frontier));
     }
-    if turns == 4 { None } else { Some(turns) }
+    layers
+}
+
+fn orient(pos: Vec2D, mirrored: bool, turns: usize) -> Vec2D {
+    let pos = if mirrored { pos.switched() } else { pos };
+    (0..turns).fold(pos, |pos, _| pos.turned_left())
 }
 
 fn parse(input: &str) -> HashMap<NodeId, Vec<NodeId>> {
@@ -266,28 +178,6 @@ mod tests {
         assert_eq!(
             Vec2D::new(12, 22),
             solve_part2(EXAMPLE, EXAMPLE_ANCHORS, EXAMPLE_WANTED)
-        );
-    }
-
-    #[test]
-    fn test_wanted_coordinates_in_translated_coordinate_system() {
-        let virtual_coordinates_by_node: HashMap<usize, Vec2D> = [
-            (4, Vec2D::new(0, 0)),
-            (9, Vec2D::new(1, 0)),
-            (2, Vec2D::new(2, 0)),
-            (1, Vec2D::new(0, 1)),
-            (6, Vec2D::new(1, 1)),
-            (5, Vec2D::new(2, 1)),
-            (3, Vec2D::new(0, 2)),
-            (8, Vec2D::new(1, 2)),
-            (7, Vec2D::new(2, 2)),
-        ]
-        .into_iter()
-        .collect();
-
-        assert_eq!(
-            Vec2D::new(12, 22),
-            wanted_target_coordinates(virtual_coordinates_by_node, EXAMPLE_ANCHORS, EXAMPLE_WANTED)
         );
     }
 
