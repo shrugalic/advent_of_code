@@ -1,3 +1,5 @@
+use core::ops::RangeInclusive;
+
 const INPUT: &str = include_str!("../input/day08.txt");
 const ROUND_2_OFFSET: usize = 100_000_000_000_000;
 
@@ -19,22 +21,66 @@ fn solve_part2(input: &str) -> String {
     generate_password(seed, start + ROUND_2_OFFSET, length)
 }
 
+fn sum_of_1_to(n: usize) -> usize {
+    n * (n + 1) / 2
+}
+
+#[derive(Debug)]
+struct IndexMapping {
+    input: RangeInclusive<usize>,
+    output: RangeInclusive<usize>,
+}
+impl IndexMapping {
+    fn new(round: usize, seed_len: usize) -> Self {
+        Self {
+            input: (round - 1)..=(round - 1 + round - 1),
+            output: seed_len + sum_of_1_to(round - 1)..=(seed_len + sum_of_1_to(round) - 1),
+        }
+    }
+    fn with_range_including(idx: usize, seed_len: usize) -> Self {
+        let mut round = idx.isqrt() / 2; // Conservative estimate, it grows quadratically
+        let mut mapping = Self::new(round, seed_len);
+        while !mapping.includes_index(idx) {
+            round += 1;
+            mapping = Self::new(round, seed_len);
+        }
+        assert!(mapping.includes_index(idx));
+        mapping
+    }
+    /// inclusive
+    fn input_end(&self) -> usize {
+        *self.input.end()
+    }
+    fn map_output_to_input(&self, out_idx: usize) -> usize {
+        assert!(self.includes_index(out_idx));
+        let idx = out_idx - self.output.start();
+        self.input_end() - idx // The input order is reversed
+    }
+    fn includes_index(&self, idx: usize) -> bool {
+        self.output.contains(&idx)
+    }
+}
+
 fn generate_password(seed: &str, start: usize, length: usize) -> String {
-    let mut chars: Vec<_> = seed.chars().collect();
-    let mut round = 1;
-    while chars.len() < start + length {
-        let extension: Vec<_> = chars
-            .iter()
-            .skip(round - 1)
-            .take(round)
-            .rev()
-            .cloned()
-            .collect();
-        chars.extend(extension);
-        round += 1;
+    // Each password generation step can be represented as a mapping from output to input index.
+    // Starting from the final output indices, map back to the input indices.
+    let mut indices: Vec<_> = ((start - 1)..(start - 1 + length)).collect();
+    let mut mapping = IndexMapping::with_range_including(indices[0], seed.len());
+
+    // We're done when all indices are within the seed range.
+    while indices.iter().any(|&idx| idx >= seed.len()) {
+        for idx in indices.iter_mut().filter(|idx| **idx >= seed.len()) {
+            if !mapping.includes_index(*idx) {
+                mapping = IndexMapping::with_range_including(*idx, seed.len());
+            }
+            *idx = mapping.map_output_to_input(*idx);
+        }
     }
 
-    chars.into_iter().skip(start - 1).take(length).collect()
+    indices
+        .into_iter()
+        .map(|idx| seed.chars().nth(idx).unwrap())
+        .collect()
 }
 
 fn parse(input: &str) -> (&str, usize, usize) {
@@ -72,6 +118,6 @@ Password length: 8
 
     #[test]
     fn test_part2() {
-        assert_eq!("geheim", solve_part2(INPUT));
+        assert_eq!("kwcgnvvcsgnvtkwc", solve_part2(INPUT));
     }
 }
