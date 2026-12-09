@@ -2,7 +2,7 @@ use crate::tile_grid::TileGrid;
 use crate::vec_2d::Vec2D;
 use std::fmt::{Display, Formatter};
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct VecTileGrid<T> {
     pub lines: Vec<Vec<T>>,
 }
