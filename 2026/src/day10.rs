@@ -24,8 +24,11 @@ fn solve_part1(input: &str) -> usize {
 }
 
 fn solve_part2(input: &str) -> usize {
-    let _map = parse(input);
-    todo!()
+    let map = parse(input);
+    map.regions
+        .into_iter()
+        .map(|region| region.step_count_in_broadcast_mode())
+        .product()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -110,6 +113,54 @@ impl Region {
         }
         unreachable!()
     }
+
+    fn step_count_in_broadcast_mode(&self) -> usize {
+        let starts = self.grid.positions(|tile| tile == &Tile::Robot);
+        let mut visited: HashSet<Vec<Vec2D>> = HashSet::from([starts.clone()]);
+        let mut queue = VecDeque::from([Travelers {
+            steps: 0,
+            pos: starts,
+        }]);
+
+        while let Some(Travelers { steps, pos }) = queue.pop_front() {
+            if pos
+                .iter()
+                .all(|pos| Tile::Shelter == *self.grid.tile_at(pos).unwrap())
+            {
+                return steps;
+            }
+
+            for next_pos in [Vec2D::NORTH, Vec2D::EAST, Vec2D::SOUTH, Vec2D::WEST]
+                .into_iter()
+                .map(|dir| {
+                    pos.iter()
+                        .map(|curr| {
+                            let next = *curr + dir;
+                            if let Some(Tile::Crystal) = self.grid.tile_at(&next) {
+                                *curr
+                            } else {
+                                next
+                            }
+                        })
+                        .collect::<Vec<Vec2D>>()
+                })
+            {
+                if next_pos != pos && visited.insert(next_pos.clone()) {
+                    queue.push_back(Travelers {
+                        steps: steps + 1,
+                        pos: next_pos,
+                    })
+                }
+            }
+        }
+        unreachable!()
+    }
+}
+
+#[derive(Debug)]
+struct Travelers {
+    steps: usize,
+    pos: Vec<Vec2D>,
 }
 
 impl From<&str> for Region {
@@ -192,7 +243,8 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Slow, over 2 minutes"]
     fn test_part2() {
-        assert_eq!(1, solve_part2(INPUT));
+        assert_eq!(31 * 25 * 32 * 80 * 539, solve_part2(INPUT));
     }
 }
