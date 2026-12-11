@@ -1,4 +1,4 @@
-use std::cmp::{max, min};
+use std::cmp::max;
 use std::fmt::Debug;
 use std::ops::RangeInclusive;
 
@@ -53,18 +53,21 @@ impl LocationIdRanges {
             ranges: vec![range],
         }
     }
-    fn add(&mut self, mut new: RangeInclusive<isize>) {
-        let mut options = Vec::new();
-        // Let the new range absorb any overlapping or included existing ranges
-        for prev in self.ranges.drain(..) {
-            if prev.end() + 1 < *new.start() || new.end() + 1 < *prev.start() {
-                options.push(prev);
-            } else {
-                new = *min(prev.start(), new.start())..=*max(prev.end(), new.end());
+    fn replace_with(&mut self, mut ranges: Vec<RangeInclusive<isize>>) {
+        ranges.retain(|r| !r.is_empty());
+        ranges.sort_unstable_by_key(|r| *r.start());
+
+        let mut merged: Vec<RangeInclusive<isize>> = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            match merged.last_mut() {
+                // overlaps or touches the last one → extend it
+                Some(last) if *range.start() <= last.end() + 1 => {
+                    *last = *last.start()..=*max(last.end(), range.end());
+                }
+                _ => merged.push(range),
             }
         }
-        options.push(new);
-        self.ranges = options;
+        self.ranges = merged;
     }
     fn count(&self) -> usize {
         self.ranges
@@ -84,17 +87,13 @@ impl Software {
     }
     fn input_options_resulting_in(&self, target: isize) -> LocationIdRanges {
         let mut options = LocationIdRanges::from(target..=target);
-        for (
-            i,
-            instruction @ Instruction {
-                operation,
-                condition,
-            },
-        ) in self.instructions.iter().enumerate().rev()
+        for Instruction {
+            operation,
+            condition,
+        } in self.instructions.iter().rev()
         {
-            let prev_options = options;
-            options = LocationIdRanges::default();
-            for acc_range in prev_options.ranges {
+            let mut new_options = vec![];
+            for acc_range in options.ranges.drain(..) {
                 let a = operation.inversely_applied_to(*acc_range.start());
                 let b = operation.inversely_applied_to(*acc_range.end());
                 let prev_range = if a <= b { a..=b } else { b..=a };
@@ -103,38 +102,39 @@ impl Software {
                     Some(Condition::LessThan(threshold)) => {
                         // Condition applies → previous
                         if prev_range.end() < threshold {
-                            options.add(prev_range);
+                            new_options.push(prev_range);
                         } else if prev_range.start() < threshold {
-                            options.add(*prev_range.start()..=(threshold - 1));
+                            new_options.push(*prev_range.start()..=(threshold - 1));
                         }
 
                         // Condition does not apply → result
                         if threshold <= acc_range.start() {
-                            options.add(acc_range);
+                            new_options.push(acc_range);
                         } else if acc_range.contains(threshold) {
-                            options.add(*threshold..=*acc_range.end());
+                            new_options.push(*threshold..=*acc_range.end());
                         }
                     }
                     Some(Condition::GreaterThan(threshold)) => {
                         // Condition applies → previous
                         if threshold < prev_range.start() {
-                            options.add(prev_range);
+                            new_options.push(prev_range);
                         } else if prev_range.contains(&(threshold + 1)) {
-                            options.add((threshold + 1)..=*prev_range.end());
+                            new_options.push((threshold + 1)..=*prev_range.end());
                         }
 
                         // Condition does not apply → result
                         if acc_range.end() <= threshold {
-                            options.add(acc_range);
+                            new_options.push(acc_range);
                         } else if acc_range.contains(threshold) {
-                            options.add(*acc_range.start()..=*threshold);
+                            new_options.push(*acc_range.start()..=*threshold);
                         }
                     }
                     None => {
-                        options.add(prev_range);
+                        new_options.push(prev_range);
                     }
                 }
             }
+            options.replace_with(new_options);
         }
         options
     }
@@ -289,8 +289,8 @@ acc = acc + -359
 
     #[test]
     fn test_part2_options_add_separate() {
-        let mut options = LocationIdRanges::from(1..=1);
-        options.add(3..=3);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![1..=1, 3..=3]);
         assert_eq!(
             LocationIdRanges {
                 ranges: vec![1..=1, 3..=3],
@@ -301,43 +301,43 @@ acc = acc + -359
 
     #[test]
     fn test_part2_adding_overlapping_option_extends_high() {
-        let mut options = LocationIdRanges::from(1..=2);
-        options.add(2..=3);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![1..=2, 2..=3]);
         assert_eq!(LocationIdRanges::from(1..=3), options);
     }
 
     #[test]
     fn test_part2_adding_overlapping_option_extends_low() {
-        let mut options = LocationIdRanges::from(2..=3);
-        options.add(1..=2);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![2..=3, 1..=2]);
         assert_eq!(LocationIdRanges::from(1..=3), options);
     }
 
     #[test]
     fn test_part2_addging_fully_enclosing_option_extends_high_and_low() {
-        let mut options = LocationIdRanges::from(2..=3);
-        options.add(1..=4);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![2..=3, 1..=4]);
         assert_eq!(LocationIdRanges::from(1..=4), options);
     }
 
     #[test]
     fn test_part2_adding_fully_enclosed_option_does_nothing() {
-        let mut options = LocationIdRanges::from(1..=4);
-        options.add(2..=3);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![1..=4, 2..=3]);
         assert_eq!(LocationIdRanges::from(1..=4), options);
     }
 
     #[test]
     fn test_part2_adding_neighboring_right_option_merges() {
-        let mut options = LocationIdRanges::from(1..=2);
-        options.add(3..=4);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![1..=2, 3..=4]);
         assert_eq!(LocationIdRanges::from(1..=4), options);
     }
 
     #[test]
     fn test_part2_adding_neighboring_left_option_merges() {
-        let mut options = LocationIdRanges::from(3..=4);
-        options.add(1..=2);
+        let mut options = LocationIdRanges::default();
+        options.replace_with(vec![3..=4, 1..=2]);
         assert_eq!(LocationIdRanges::from(1..=4), options);
     }
 
@@ -363,7 +363,7 @@ acc = acc + -359
     }
 
     #[test]
-    #[ignore = "slow, ~57s"]
+    // #[ignore = "slow, ~57s"]
     fn test_part2() {
         assert_eq!(174_664_516_251_382, solve_part2(INPUT));
     }
