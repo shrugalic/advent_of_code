@@ -24,7 +24,6 @@ impl<T> TileGrid<T> for VecTileGrid<T> {
             .get_mut(pos.y as usize)
             .and_then(|line| line.get_mut(pos.x as usize))
     }
-
     fn positions(&self, filter: fn(&T) -> bool) -> Vec<Vec2D> {
         self.lines
             .iter()

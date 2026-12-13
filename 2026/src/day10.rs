@@ -95,7 +95,6 @@ impl Region {
             if let Some(Tile::Shelter) = self.grid.tile_at(&pos) {
                 return steps;
             }
-            visited[pos.y as usize][pos.x as usize] = true;
 
             for next_pos in pos.crosswise_neighbors().filter(|next_pos| {
                 self.grid
@@ -103,7 +102,7 @@ impl Region {
                     .is_some_and(|tile| *tile != Tile::Crystal)
             }) {
                 if !visited[next_pos.y as usize][next_pos.x as usize] {
-                    visited[pos.y as usize][pos.x as usize] = true;
+                    visited[next_pos.y as usize][next_pos.x as usize] = true;
                     queue.push_back(Traveler {
                         steps: steps + 1,
                         pos: next_pos,
